@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quant-factor-engine — Sentiment, Alpha Factors & Zero Look-Ahead Backtest</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --panel: #ffffff; --elevated: #f1f5f9;
+      --border: #e2e8f0; --text: #0f172a; --muted: #64748b;
+      --primary: #2563eb; --ok: #059669; --err: #dc2626; --warn: #d97706;
+      --accent: #0f172a; --accent-text: #ffffff;
+    }
+    body.dark {
+      --bg: #0b1120; --panel: #111827; --elevated: #1e293b;
+      --border: #334155; --text: #f1f5f9; --muted: #94a3b8;
+      --primary: #3b82f6; --ok: #10b981; --err: #ef4444; --warn: #f59e0b;
+      --accent: #3b82f6; --accent-text: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    .container { max-width: 1320px; margin: 0 auto; padding: 16px 20px 36px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .brand p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .header-controls { display: flex; gap: 8px; align-items: center; }
+    .seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
+    .seg-btn { border: none; background: transparent; color: var(--muted); padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .seg-btn.active { background: var(--accent); color: var(--accent-text); }
+    .tabbar { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab-btn { border: 1px solid var(--border); background: var(--panel); color: var(--muted); padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .hidden { display: none !important; }
+    .grid { display: grid; grid-template-columns: 1fr 350px; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .card h2 { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .kpi .lbl { font-size: 11px; color: var(--muted); }
+    .kpi .val { font-size: 17px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
+    canvas { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); }
+    label { display: block; font-size: 12px; font-weight: 600; margin-top: 9px; color: var(--text); }
+    select, input, textarea { width: 100%; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--elevated); color: var(--text); }
+    .btn-primary { width: 100%; background: var(--primary); color: #fff; border: none; border-radius: 7px; padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; margin-top: 10px; }
+    .btn-outline { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--muted); font-size: 11px; font-weight: 700; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: var(--elevated); }
+    tr.active-row { background: rgba(37, 99, 235, 0.12); font-weight: 700; }
+    .mono { font-family: ui-monospace, monospace; font-size: 11.5px; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pill { font-family: ui-monospace, monospace; font-size: 11px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--elevated); }
+    .news-item { font-size: 11.5px; padding: 5px 0; border-bottom: 1px solid var(--border); line-height: 1.35; }
+    .news-item:last-child { border-bottom: none; }
+    .verdict-banner { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.5; }
+    .sub-hint { font-size: 11.5px; color: var(--muted); margin: -2px 0 8px; }
+    .kpi .sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .guide-grid { display: flex; flex-direction: column; gap: 14px; }
+    .flow-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 900px) { .flow-row { grid-template-columns: 1fr 1fr; } }
+    .flow-step { background: var(--elevated); border: 1px solid var(--border); border-top: 3px solid var(--primary); border-radius: 10px; padding: 12px; }
+    .flow-step .step-num { font-size: 11px; font-weight: 700; color: var(--primary); text-transform: uppercase; }
+    .flow-step h4 { margin: 4px 0 6px; font-size: 14px; }
+    .flow-step p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .mini-ex { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+    .mini-box { background: var(--elevated); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+    .mini-box .big { font-size: 18px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(37, 99, 235, 0.12); color: var(--primary); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>quant-factor-engine</h1>
+        <p id="subTxt">Market Sentiment, Cross-Sectional Factor Evaluation & Zero Look-Ahead Backtester</p>
+      </div>
+      <div class="header-controls">
+        <div class="seg-group">
+          <button id="langEnBtn" class="seg-btn active">EN</button>
+          <button id="langZhBtn" class="seg-btn">繁中</button>
+        </div>
+        <button id="themeBtn" class="btn-outline">Theme: Light</button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button id="tabLabBtn" class="tab-btn active">Quant Workbench</button>
+      <button id="tabGuideBtn" class="tab-btn">Docs &amp; Quant Guide</button>
+    </nav>
+
+    <div id="labPage">
+      <div id="verdictBanner" class="verdict-banner"></div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="lbl" id="lblSharpe">Sharpe</div><div class="val" id="kSharpe">—</div><div class="sub" id="subSharpe">Return / risk (&gt;1 good)</div></div>
+        <div class="kpi"><div class="lbl" id="lblCagr">CAGR</div><div class="val" id="kCagr">—</div><div class="sub" id="subCagr">Annualized return</div></div>
+        <div class="kpi"><div class="lbl" id="lblMdd">Max Drawdown</div><div class="val" id="kMdd">—</div><div class="sub" id="subMdd">Worst peak-to-trough</div></div>
+        <div class="kpi"><div class="lbl" id="lblIc">RankIC (t-stat)</div><div class="val" id="kIc">—</div><div class="sub" id="subIc">Ranking accuracy (&gt;0.03)</div></div>
+        <div class="kpi"><div class="lbl" id="lblSortino">Sortino</div><div class="val" id="kSortino">—</div><div class="sub" id="subSortino">Downside-only ratio</div></div>
+        <div class="kpi"><div class="lbl" id="lblTurn">Avg Turnover</div><div class="val" id="kTurn">—</div><div class="sub" id="subTurn">Daily portfolio churn</div></div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2 id="eqTitle">Equity Curve (Strategy vs Equal-Weight Benchmark) &amp; Drawdown</h2>
+              <span id="eqHover" class="mono" style="color: var(--muted);">Hover chart to inspect</span>
+            </div>
+            <div class="sub-hint" id="eqHint">Blue line above dashed gray means beating market; shallower red area means smaller losses.</div>
+            <canvas id="eqCanvas" width="880" height="270"></canvas>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h2 id="qTitle">5-Quantile Portfolio Returns (bps)</h2>
+                <span id="lsBadge" class="mono"></span>
+              </div>
+              <div class="sub-hint" id="qHint">Good factors show red on left (Q1 drops) &amp; green on right (Q5 rises).</div>
+              <canvas id="qCanvas" width="420" height="200"></canvas>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h2 id="icTitle">Daily RankIC &amp; Horizon Decay</h2>
+                <span id="icirBadge" class="mono"></span>
+              </div>
+              <div class="sub-hint" id="icHint">More green bars = consistent daily prediction; 1d→10d shows signal lifespan.</div>
+              <canvas id="icCanvas" width="420" height="200"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 id="cmpTitle">All-Factor Leaderboard (Click Row to Inspect)</h2>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th id="thFactor">Factor</th>
+                  <th>RankIC</th>
+                  <th>ICIR</th>
+                  <th>t-stat</th>
+                  <th>L/S (bps)</th>
+                  <th>Sharpe</th>
+                  <th>CAGR</th>
+                  <th>MDD</th>
+                </tr>
+              </thead>
+              <tbody id="cmpBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h2 id="ctrlTitle">Factor &amp; Backtest Controls</h2>
+            <label id="lblFactor">Alpha Factor
+              <select id="factorSel"></select>
+            </label>
+            <label id="lblTopK">Top-K Positions
+              <input id="topKInput" type="number" min="1" max="10" value="5" />
+            </label>
+            <label id="lblCost">Transaction Cost (bps)
+              <input id="costInput" type="number" min="0" max="100" value="10" />
+            </label>
+            <label id="lblMode">Portfolio Mode
+              <select id="modeSel">
+                <option value="true">Long-Short (Market Neutral)</option>
+                <option value="false">Long-Only</option>
+              </select>
+            </label>
+            <button id="runBtn" class="btn-primary">Run Evaluation &amp; Backtest</button>
+            <div id="runStatus" class="mono" style="margin-top:6px;min-height:16px;color:var(--ok);"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="holdTitle">Latest Target Portfolio (t+1 Execution)</h2>
+            <div style="font-size:11px;color:var(--muted);" id="holdSub">Long (+) / Short (-) by Factor Z-Score</div>
+            <div id="holdingsOut" class="pill-list"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="sentTitle">Live Financial Sentiment Scorer</h2>
+            <textarea id="headlineInput" rows="2">NVDA beats quarterly earnings estimates as data-center demand surges</textarea>
+            <button id="scoreBtn" class="btn-primary">Score Headline</button>
+            <div id="sentOut" class="mono" style="margin-top: 8px;"></div>
+            <div id="newsFeed" style="margin-top: 10px;"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="telTitle">System Telemetry (/metrics)</h2>
+            <div id="metricsOut" class="mono" style="white-space: pre-line;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="guidePage" class="guide-grid hidden"></div>
+  </div>
+
+  <script>
+    let lang = 'en';
+    let isDark = false;
+    let lastBt = null;
+    let lastEv = null;
+    let lastCmp = null;
+
+    const I18N = {
+      en: {
+        sub: 'Market Sentiment, Cross-Sectional Factor Evaluation & Zero Look-Ahead Backtester',
+        tabLab: 'Quant Workbench',
+        tabGuide: 'Docs & Quant Guide',
+        themeLight: 'Theme: Light',
+        themeDark: 'Theme: Dark',
+        eqTitle: 'Equity Curve (Strategy vs Equal-Weight Benchmark) & Drawdown',
+        qTitle: '5-Quantile Portfolio Returns (bps)',
+        icTitle: 'Daily RankIC & Horizon Decay',
+        cmpTitle: 'All-Factor Leaderboard (Click Row to Inspect)',
+        ctrlTitle: 'Factor & Backtest Controls',
+        runBtn: 'Run Evaluation & Backtest',
+        holdTitle: 'Latest Target Portfolio (t+1 Execution)',
+        sentTitle: 'Live Financial Sentiment Scorer',
+        scoreBtn: 'Score Headline',
+        telTitle: 'System Telemetry (/metrics)',
+        hoverHint: 'Hover chart to inspect',
+      },
+      zh: {
+        sub: '市場輿情解讀、橫截面因子檢定與零前視偏差回測系統',
+        tabLab: '量化研究儀表板',
+        tabGuide: '量化邏輯與說明文件',
+        themeLight: '主題：淺色',
+        themeDark: '主題：深色',
+        eqTitle: '策略淨值曲線（策略 vs 等權重基準）與水下回撤',
+        qTitle: '五分位數因子分層收益 (bps)',
+        icTitle: '每日 RankIC 走勢與持有期衰減',
+        cmpTitle: '全因子績效排行榜（點擊列即可切換）',
+        ctrlTitle: '因子與回測參數控制',
+        runBtn: '執行因子檢定與回測',
+        holdTitle: '最新目標持倉（t+1 日執行）',
+        sentTitle: '即時財經輿情評分器',
+        scoreBtn: '評分新聞標題',
+        telTitle: '生產系統監控 (/metrics)',
+        hoverHint: '移動滑鼠查看單日明細',
+      }
+    };
+
+    const factorSel = document.getElementById('factorSel');
+    const eqCanvas = document.getElementById('eqCanvas');
+    const qCanvas = document.getElementById('qCanvas');
+    const icCanvas = document.getElementById('icCanvas');
+
+    function css(v) { return getComputedStyle(document.body).getPropertyValue(v).trim(); }
+
+    function drawEquityAndDrawdown(canvas, points, hoverIdx = -1) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!points || !points.length) return;
+
+      const padL = 54, padR = 16, padT = 20, padB = 26;
+      const eqH = Math.round((h - padT - padB) * 0.68);
+      const ddTop = padT + eqH + 14;
+      const ddH = h - ddTop - padB;
+      const plotW = w - padL - padR;
+
+      const allVals = points.flatMap(p => [p.equity, p.benchmark]);
+      const minV = Math.min(...allVals) * 0.99;
+      const maxV = Math.max(...allVals) * 1.01;
+      const minDd = Math.min(...points.map(p => p.drawdown), -0.02);
+
+      ctx.strokeStyle = css('--border');
+      ctx.fillStyle = css('--muted');
+      ctx.font = '10.5px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      for (let g = 0; g <= 3; g++) {
+        const y = padT + (g / 3) * eqH;
+        const val = maxV - (g / 3) * (maxV - minV);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+        ctx.fillText(val.toFixed(2), padL - 6, y + 3);
+      }
+
+      const xOf = (i) => padL + (i / Math.max(1, points.length - 1)) * plotW;
+      const yEq = (v) => padT + ((maxV - v) / Math.max(1e-6, maxV - minV)) * eqH;
+
+      ctx.save();
+      ctx.strokeStyle = css('--muted');
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      points.forEach((p, i) => { i === 0 ? ctx.moveTo(xOf(i), yEq(p.benchmark)) : ctx.lineTo(xOf(i), yEq(p.benchmark)); });
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = css('--primary');
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      points.forEach((p, i) => { i === 0 ? ctx.moveTo(xOf(i), yEq(p.equity)) : ctx.lineTo(xOf(i), yEq(p.equity)); });
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), ddTop);
+      points.forEach((p, i) => {
+        const y = ddTop + (p.drawdown / Math.min(-1e-4, minDd)) * ddH;
+        ctx.lineTo(xOf(i), y);
+      });
+      ctx.lineTo(xOf(points.length - 1), ddTop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = css('--muted');
+      ctx.textAlign = 'right';
+      ctx.fillText(`${(minDd * 100).toFixed(1)}%`, padL - 6, ddTop + ddH);
+      ctx.fillText('0%', padL - 6, ddTop + 8);
+
+      ctx.textAlign = 'center';
+      [0, Math.floor(points.length / 2), points.length - 1].forEach(idx => {
+        ctx.fillText(points[idx].date, xOf(idx), h - 6);
+      });
+      ctx.textAlign = 'left';
+      ctx.fillStyle = css('--primary');
+      ctx.fillText('— Strategy', padL + 8, padT + 10);
+      ctx.fillStyle = css('--muted');
+      ctx.fillText('-- Benchmark (EW)', padL + 92, padT + 10);
+
+      if (hoverIdx >= 0 && hoverIdx < points.length) {
+        const hx = xOf(hoverIdx);
+        ctx.strokeStyle = css('--text');
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, h - padB); ctx.stroke();
+      }
+    }
+
+    function drawQuantileBars(canvas, qBps) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!qBps.length) return;
+      const maxAbs = Math.max(...qBps.map(Math.abs), 5);
+      const midY = h * 0.52, bw = (w - 60) / qBps.length;
+      ctx.strokeStyle = css('--border');
+      ctx.beginPath(); ctx.moveTo(20, midY); ctx.lineTo(w - 20, midY); ctx.stroke();
+      qBps.forEach((v, i) => {
+        const bh = (Math.abs(v) / maxAbs) * (h * 0.34);
+        const x = 30 + i * bw + bw * 0.18;
+        const y = v >= 0 ? midY - bh : midY;
+        ctx.fillStyle = v >= 0 ? css('--ok') : css('--err');
+        ctx.fillRect(x, y, bw * 0.64, Math.max(2, bh));
+        ctx.fillStyle = css('--text');
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Q${i+1}: ${v.toFixed(1)}`, x + bw * 0.32, v >= 0 ? y - 6 : y + bh + 13);
+      });
+    }
+
+    function drawIcAndDecay(canvas, icSeries, decay) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!icSeries.length) return;
+      const midY = h * 0.5;
+      const leftW = w * 0.64;
+      ctx.strokeStyle = css('--border');
+      ctx.beginPath(); ctx.moveTo(10, midY); ctx.lineTo(leftW - 10, midY); ctx.stroke();
+      const step = Math.max(1, Math.floor(icSeries.length / 80));
+      const sampled = icSeries.filter((_, i) => i % step === 0);
+      const bw = Math.max(1.5, (leftW - 24) / sampled.length);
+      sampled.forEach((p, i) => {
+        const bh = Math.min(h * 0.42, Math.abs(p.rank_ic) * h * 0.9);
+        ctx.fillStyle = p.rank_ic >= 0 ? css('--ok') : css('--err');
+        ctx.fillRect(12 + i * bw, p.rank_ic >= 0 ? midY - bh : midY, Math.max(1, bw - 0.5), Math.max(1.5, bh));
+      });
+      ctx.fillStyle = css('--muted'); ctx.font = '10.5px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('Daily RankIC', 12, 14);
+      ctx.fillText('Horizon Decay', leftW + 10, 14);
+      const maxD = Math.max(...decay.map(d => Math.abs(d.mean_rank_ic)), 0.05);
+      decay.forEach((d, idx) => {
+        const y = 38 + idx * 36;
+        const barLen = (Math.max(0, d.mean_rank_ic) / maxD) * (w - leftW - 76);
+        ctx.fillStyle = css('--text'); ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText(`${d.horizon}d`, leftW + 10, y + 11);
+        ctx.fillStyle = css('--primary');
+        ctx.fillRect(leftW + 40, y, Math.max(2, barLen), 14);
+        ctx.fillStyle = css('--muted');
+        ctx.fillText(d.mean_rank_ic.toFixed(3), leftW + 46 + Math.max(2, barLen), y + 11);
+      });
+    }
+
+    async function fetchJson(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) {
+        const txt = await r.text();
+        throw new Error(`${r.status} ${url}: ${txt.slice(0, 80)}`);
+      }
+      return r.json();
+    }
+
+    async function refreshAll() {
+      const factor_name = factorSel.value || 'composite_alpha';
+      const top_k = parseInt(document.getElementById('topKInput').value || '5', 10);
+      const cost_bps = parseFloat(document.getElementById('costInput').value || '10');
+      const long_short = document.getElementById('modeSel').value === 'true';
+
+      const [evRes, btRes, cmpRes, mRes] = await Promise.all([
+        fetchJson('/api/evaluate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ factor_name }) }),
+        fetchJson('/api/backtest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ factor_name, top_k, cost_bps, long_short }) }),
+        fetchJson(`/api/compare?top_k=${top_k}&cost_bps=${cost_bps}&long_short=${long_short}`),
+        fetchJson('/metrics')
+      ]);
+      lastEv = evRes; lastBt = btRes; lastCmp = cmpRes;
+
+      document.getElementById('kSharpe').textContent = btRes.sharpe.toFixed(2);
+      document.getElementById('kCagr').textContent = `${(btRes.cagr * 100).toFixed(1)}%`;
+      document.getElementById('kMdd').textContent = `${(btRes.max_drawdown * 100).toFixed(1)}%`;
+      document.getElementById('kIc').textContent = `${evRes.mean_rank_ic.toFixed(3)} (${evRes.t_stat.toFixed(1)})`;
+      document.getElementById('kSortino').textContent = btRes.sortino.toFixed(2);
+      document.getElementById('kTurn').textContent = `${(btRes.avg_turnover * 100).toFixed(1)}%`;
+      document.getElementById('lsBadge').textContent = `L/S Spread: ${evRes.long_short_bps.toFixed(1)} bps`;
+      document.getElementById('icirBadge').textContent = `ICIR: ${evRes.icir.toFixed(2)}`;
+
+      drawEquityAndDrawdown(eqCanvas, btRes.equity_curve);
+      drawQuantileBars(qCanvas, evRes.quantile_returns_bps);
+      drawIcAndDecay(icCanvas, evRes.ic_series, evRes.decay);
+
+      document.getElementById('cmpBody').innerHTML = cmpRes.comparison.map(row => `
+        <tr class="clickable ${row.factor_name === factor_name ? 'active-row' : ''}" data-fname="${row.factor_name}">
+          <td class="mono">${row.factor_name}</td>
+          <td class="mono">${row.mean_rank_ic.toFixed(3)}</td>
+          <td class="mono">${row.icir.toFixed(2)}</td>
+          <td class="mono">${row.t_stat.toFixed(1)}</td>
+          <td class="mono ${row.long_short_bps >= 0 ? 'ok' : 'err'}">${row.long_short_bps.toFixed(1)}</td>
+          <td class="mono">${row.sharpe.toFixed(2)}</td>
+          <td class="mono">${(row.cagr * 100).toFixed(1)}%</td>
+          <td class="mono">${(row.max_drawdown * 100).toFixed(1)}%</td>
+        </tr>
+      `).join('');
+
+      document.querySelectorAll('#cmpBody tr').forEach(tr => {
+        tr.addEventListener('click', () => {
+          factorSel.value = tr.getAttribute('data-fname');
+          refreshAll();
+        });
+      });
+
+      document.getElementById('holdingsOut').innerHTML = (btRes.holdings || []).map(h => `
+        <span class="pill ${h.weight >= 0 ? 'ok' : 'err'}">${h.symbol} ${h.weight >= 0 ? '+' : ''}${(h.weight * 100).toFixed(1)}% (z=${h.z_score})</span>
+      `).join('');
+
+      document.getElementById('newsFeed').innerHTML = (cmpRes.recent_news || []).slice(0, 5).map(n => `
+        <div class="news-item"><span class="mono">[${n.symbol}]</span> ${n.headline} <span class="mono ${n.score >= 0 ? 'ok' : 'err'}">(${n.score >= 0 ? '+' : ''}${n.score})</span></div>
+      `).join('');
+
+      document.getElementById('metricsOut').textContent =
+        `Requests: ${mRes.total_requests} | Errors: ${mRes.error_count}\nFactor Coverage: ${evRes.health.coverage_pct}% | Drift z: ${evRes.health.drift_z}`;
+      renderVerdict();
+    }
+
+    function renderVerdict() {
+      if (!lastBt || !lastEv) return;
+      const fname = factorSel.value || 'composite_alpha';
+      const strong = lastEv.mean_rank_ic >= 0.03 && lastEv.t_stat >= 2.0 && lastBt.sharpe >= 0.8;
+      if (lang === 'zh') {
+        document.getElementById('verdictBanner').innerHTML = strong
+          ? `<strong>白話結論（${fname}）：</strong><span class="ok">✓ 因子有效</span> — 每天預測股票強弱排序的準確率（RankIC = <strong>${lastEv.mean_rank_ic.toFixed(3)}</strong>，t 值 ${lastEv.t_stat.toFixed(1)}）顯著優於隨機；扣除手續費後夏普值 <strong>${lastBt.sharpe.toFixed(2)}</strong>、年化報酬 <strong>${(lastBt.cagr * 100).toFixed(1)}%</strong>。`
+          : `<strong>白話結論（${fname}）：</strong><span class="err">⚠ 訊號偏弱或雜訊較高</span> — 目前 RankIC = <strong>${lastEv.mean_rank_ic.toFixed(3)}</strong>、夏普值 <strong>${lastBt.sharpe.toFixed(2)}</strong>，單獨使用風險較高，建議改看 <code>composite_alpha</code> 複合因子。`;
+      } else {
+        document.getElementById('verdictBanner').innerHTML = strong
+          ? `<strong>Plain-English Verdict (${fname}):</strong> <span class="ok">✓ Effective Alpha</span> — Cross-sectional ranking power (RankIC = <strong>${lastEv.mean_rank_ic.toFixed(3)}</strong>, t=${lastEv.t_stat.toFixed(1)}) is statistically significant, delivering <strong>${(lastBt.cagr * 100).toFixed(1)}%</strong> net CAGR at Sharpe <strong>${lastBt.sharpe.toFixed(2)}</strong>.`
+          : `<strong>Plain-English Verdict (${fname}):</strong> <span class="err">⚠ Weak / Noisy Standalone Signal</span> — RankIC = <strong>${lastEv.mean_rank_ic.toFixed(3)}</strong>, Sharpe = <strong>${lastBt.sharpe.toFixed(2)}</strong>; works better blended in <code>composite_alpha</code>.`;
+      }
+    }
+
+    eqCanvas.addEventListener('mousemove', (e) => {
+      if (!lastBt || !lastBt.equity_curve.length) return;
+      const rect = eqCanvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * eqCanvas.width;
+      const idx = Math.max(0, Math.min(lastBt.equity_curve.length - 1, Math.round(((x - 54) / (eqCanvas.width - 70)) * (lastBt.equity_curve.length - 1))));
+      const p = lastBt.equity_curve[idx];
+      document.getElementById('eqHover').textContent = `${p.date} | Strat ${p.equity.toFixed(3)} | Bench ${p.benchmark.toFixed(3)} | DD ${(p.drawdown * 100).toFixed(1)}%`;
+      drawEquityAndDrawdown(eqCanvas, lastBt.equity_curve, idx);
+    });
+
+    function renderGuide() {
+      document.getElementById('guidePage').innerHTML = lang === 'zh'
+        ? `
+          <div class="card">
+            <div class="card-head"><h2>系統流程圖（從新聞與股價到實盤回測）</h2></div>
+            <div class="flow-row">
+              <div class="flow-step">
+                <div class="step-num">Step 1 · 輸入層</div>
+                <h4>行情與輿情抽取</h4>
+                <p>SQLite 讀取 OHLCV 與新聞；NLP 處理否定詞反轉並輸出情緒分數。</p>
+                <div style="margin-top:6px;"><span class="badge">data.py / sentiment.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 2 · 因子層</div>
+                <h4>因果因子 &amp; Z-Score</h4>
+                <p>計算動能、反轉、波動調整與情緒 EMA，每日橫截面標準化。</p>
+                <div style="margin-top:6px;"><span class="badge">factors.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 3 · 檢定層</div>
+                <h4>IC / 分層 / 衰減</h4>
+                <p>驗證 RankIC、5 分位數單調性與 1d–10d 訊號壽命。</p>
+                <div style="margin-top:6px;"><span class="badge">evaluator.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 4 · 執行與監控</div>
+                <h4>t+1 回測 &amp; /metrics</h4>
+                <p>嚴格延後 1 日成交並扣 bps 成本，即時監控漂移與延遲。</p>
+                <div style="margin-top:6px;"><span class="badge">backtest.py / monitor.py</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>圖解案例：為什麼大盤跌，多空策略還能賺？</h2></div>
+            <div class="mini-ex">
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">做多前 5 名 (強勢股)</div><div class="big err">-1.0%</div></div>
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">放空後 5 名 (弱勢股)</div><div class="big ok">+3.0%</div><div style="font-size:11px;color:var(--muted);">（股票跌 3% → 放空賺 3%）</div></div>
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">市場中性淨報酬</div><div class="big ok">+2.0%</div><div style="font-size:11px;color:var(--muted);">不靠猜大盤，靠比強弱</div></div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head"><h2>量化指標速查表</h2></div>
+              <table>
+                <thead><tr><th>指標</th><th>白話意思</th><th>合格門檻</th></tr></thead>
+                <tbody>
+                  <tr><td class="mono">RankIC</td><td>分數排名與隔天漲跌有多一致</td><td class="mono ok">&gt; 0.03</td></tr>
+                  <tr><td class="mono">t-stat</td><td>排除純屬運氣的統計顯著性</td><td class="mono ok">&gt; 2.0</td></tr>
+                  <tr><td class="mono">ICIR</td><td>因子表現穩不穩定（均值/標準差）</td><td class="mono ok">&gt; 0.30</td></tr>
+                  <tr><td class="mono">Sharpe</td><td>每承擔 1 分波動換來幾分報酬</td><td class="mono ok">&gt; 1.00</td></tr>
+                  <tr><td class="mono">1 bps</td><td>萬分之一（0.01%）交易成本</td><td class="mono">越低越好</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>工程保證 &amp; 推薦動手實驗</h2></div>
+              <table>
+                <thead><tr><th>項目</th><th>怎麼驗證 / 操作</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="badge">零前視偏差</span></td><td><code>pytest</code> 改動第 80 天後股價，前 80 天權重 100% 不變。</td></tr>
+                  <tr><td><span class="badge">實驗 A</span></td><td>把 <strong>交易成本</strong> 從 <code>10 → 50 bps</code>，看高換手率如何吃掉 Sharpe。</td></tr>
+                  <tr><td><span class="badge">實驗 B</span></td><td>切換 <code>Long-Short</code> 與 <code>Long-Only</code>，比較大盤下跌時回撤。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `
+        : `
+          <div class="card">
+            <div class="card-head"><h2>Pipeline Architecture (Market Data to Production)</h2></div>
+            <div class="flow-row">
+              <div class="flow-step">
+                <div class="step-num">Step 1 · Ingest</div>
+                <h4>OHLCV &amp; News NLP</h4>
+                <p>SQLite stores prices &amp; news; NLP handles negation windows &amp; event tags.</p>
+                <div style="margin-top:6px;"><span class="badge">data.py / sentiment.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 2 · Alpha</div>
+                <h4>Causal Factors</h4>
+                <p>Momentum, reversal, vol-adj &amp; sentiment EMA, z-scored daily.</p>
+                <div style="margin-top:6px;"><span class="badge">factors.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 3 · Verify</div>
+                <h4>IC &amp; Quantiles</h4>
+                <p>Tests RankIC, 5-quantile spread, and 1d–10d decay.</p>
+                <div style="margin-top:6px;"><span class="badge">evaluator.py</span></div>
+              </div>
+              <div class="flow-step">
+                <div class="step-num">Step 4 · Trade</div>
+                <h4>t+1 Backtest</h4>
+                <p>Zero look-ahead execution with bps costs &amp; /metrics drift checks.</p>
+                <div style="margin-top:6px;"><span class="badge">backtest.py / monitor.py</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Visual Example: How Market-Neutral Makes Money in a Sell-Off</h2></div>
+            <div class="mini-ex">
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">Long Top-5 Winners</div><div class="big err">-1.0%</div></div>
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">Short Bottom-5 Losers</div><div class="big ok">+3.0%</div><div style="font-size:11px;color:var(--muted);">(Stock drops 3% → Short gains 3%)</div></div>
+              <div class="mini-box"><div style="font-size:12px;color:var(--muted);">Net Spread</div><div class="big ok">+2.0%</div><div style="font-size:11px;color:var(--muted);">Profits from relative rank</div></div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head"><h2>Quant Metrics Cheat Sheet</h2></div>
+              <table>
+                <thead><tr><th>Metric</th><th>Meaning</th><th>Target</th></tr></thead>
+                <tbody>
+                  <tr><td class="mono">RankIC</td><td>Ranking accuracy vs next-day returns</td><td class="mono ok">&gt; 0.03</td></tr>
+                  <tr><td class="mono">t-stat</td><td>Statistical significance (not luck)</td><td class="mono ok">&gt; 2.0</td></tr>
+                  <tr><td class="mono">ICIR</td><td>Consistency (mean IC / std IC)</td><td class="mono ok">&gt; 0.30</td></tr>
+                  <tr><td class="mono">Sharpe</td><td>Return per unit of volatility</td><td class="mono ok">&gt; 1.00</td></tr>
+                  <tr><td class="mono">1 bps</td><td>0.01% transaction cost</td><td class="mono">Lower better</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>Invariants &amp; Quick Experiments</h2></div>
+              <table>
+                <thead><tr><th>Item</th><th>How to Verify / Try</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="badge">Zero Look-Ahead</span></td><td><code>pytest</code> mutates future prices after day 80; weights ≤80 stay identical.</td></tr>
+                  <tr><td><span class="badge">Exp A</span></td><td>Raise <strong>Cost</strong> from <code>10 → 50 bps</code> to see turnover erode Sharpe.</td></tr>
+                  <tr><td><span class="badge">Exp B</span></td><td>Toggle <code>Long-Short</code> vs <code>Long-Only</code> during market drawdowns.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+    }
+
+    function applyI18n() {
+      const d = I18N[lang];
+      const isZh = lang === 'zh';
+      document.getElementById('subTxt').textContent = d.sub;
+      document.getElementById('tabLabBtn').textContent = d.tabLab;
+      document.getElementById('tabGuideBtn').textContent = d.tabGuide;
+      document.getElementById('themeBtn').textContent = isDark ? d.themeDark : d.themeLight;
+      document.getElementById('eqTitle').textContent = d.eqTitle;
+      document.getElementById('qTitle').textContent = d.qTitle;
+      document.getElementById('icTitle').textContent = d.icTitle;
+      document.getElementById('cmpTitle').textContent = d.cmpTitle;
+      document.getElementById('ctrlTitle').textContent = d.ctrlTitle;
+      document.getElementById('runBtn').textContent = d.runBtn;
+      document.getElementById('holdTitle').textContent = d.holdTitle;
+      document.getElementById('sentTitle').textContent = d.sentTitle;
+      document.getElementById('scoreBtn').textContent = d.scoreBtn;
+      document.getElementById('telTitle').textContent = d.telTitle;
+      document.getElementById('eqHover').textContent = d.hoverHint;
+      document.getElementById('subSharpe').textContent = isZh ? '報酬/風險比 (>1 算不錯)' : 'Return / risk (>1 good)';
+      document.getElementById('subCagr').textContent = isZh ? '扣除成本後年化報酬' : 'Net annualized return';
+      document.getElementById('subMdd').textContent = isZh ? '歷史最大波段虧損' : 'Worst peak-to-trough';
+      document.getElementById('subIc').textContent = isZh ? '排序預測準確率 (>0.03 有效)' : 'Ranking accuracy (>0.03)';
+      document.getElementById('subSortino').textContent = isZh ? '只看下跌風險的報酬比' : 'Downside-only ratio';
+      document.getElementById('subTurn').textContent = isZh ? '每日平均換倉比例' : 'Daily portfolio churn';
+      document.getElementById('eqHint').textContent = isZh ? '藍線高於灰虛線＝贏過大盤；下方紅區越淺＝回撤虧損越可控。' : 'Blue line above dashed gray means beating market; shallower red area means smaller losses.';
+      document.getElementById('qHint').textContent = isZh ? '理想因子應呈「左紅右綠」階梯（低分 Q1 跌、高分 Q5 漲）。' : 'Good factors show red on left (Q1 drops) & green on right (Q5 rises).';
+      document.getElementById('icHint').textContent = isZh ? '綠柱越多代表預測越穩；右側 1d→10d 顯示訊號能撐幾天。' : 'More green bars = consistent daily prediction; 1d→10d shows signal lifespan.';
+      renderVerdict();
+      renderGuide();
+    }
+
+    document.getElementById('langEnBtn').addEventListener('click', () => { lang = 'en'; langEnBtn.classList.add('active'); langZhBtn.classList.remove('active'); applyI18n(); });
+    document.getElementById('langZhBtn').addEventListener('click', () => { lang = 'zh'; langZhBtn.classList.add('active'); langEnBtn.classList.remove('active'); applyI18n(); });
+    document.getElementById('themeBtn').addEventListener('click', () => { isDark = !isDark; document.body.classList.toggle('dark', isDark); applyI18n(); if (lastBt) { drawEquityAndDrawdown(eqCanvas, lastBt.equity_curve); drawQuantileBars(qCanvas, lastEv.quantile_returns_bps); drawIcAndDecay(icCanvas, lastEv.ic_series, lastEv.decay); } });
+    document.getElementById('tabLabBtn').addEventListener('click', () => { tabLabBtn.classList.add('active'); tabGuideBtn.classList.remove('active'); labPage.classList.remove('hidden'); guidePage.classList.add('hidden'); });
+    document.getElementById('tabGuideBtn').addEventListener('click', () => { tabGuideBtn.classList.add('active'); tabLabBtn.classList.remove('active'); guidePage.classList.remove('hidden'); labPage.classList.add('hidden'); });
+    document.getElementById('runBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('runBtn');
+      const st = document.getElementById('runStatus');
+      const t0 = performance.now();
+      btn.disabled = true;
+      st.style.color = css('--muted');
+      st.textContent = lang === 'zh' ? '⏳ 後端計算中...' : '⏳ Running...';
+      try {
+        await refreshAll();
+        const ms = Math.round(performance.now() - t0);
+        st.style.color = css('--ok');
+        st.textContent = lang === 'zh'
+          ? `✓ 已重算 (${ms} ms) · ${factorSel.value} · K=${document.getElementById('topKInput').value}`
+          : `✓ Updated (${ms} ms) · ${factorSel.value} · K=${document.getElementById('topKInput').value}`;
+      } catch (err) {
+        st.style.color = css('--err');
+        st.textContent = `✗ Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    factorSel.addEventListener('change', () => document.getElementById('runBtn').click());
+    document.getElementById('modeSel').addEventListener('change', () => document.getElementById('runBtn').click());
+    document.getElementById('scoreBtn').addEventListener('click', async () => {
+      const headline = document.getElementById('headlineInput').value;
+      const res = await fetch('/api/sentiment', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ headlines: [headline] }) }).then(r => r.json());
+      const r = res.results[0];
+      document.getElementById('sentOut').innerHTML = `Score: <span class="${r.score >= 0 ? 'ok' : 'err'}">${r.score}</span> | Event: ${r.event_type} | Terms: ${r.matched_terms.join(', ')}`;
+    });
+
+    (async () => {
+      const fRes = await fetch('/api/factors').then(r => r.json());
+      factorSel.innerHTML = fRes.factors.map(f => `<option value="${f.name}">${f.name}</option>`).join('');
+      applyI18n();
+      await refreshAll();
+    })();
+  </script>
+</body>
+</html>
