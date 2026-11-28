@@ -185,17 +185,48 @@
           </div>
 
           <div class="card">
+            <h2 id="blendTitle">Custom Factor Blender (Live Weights)</h2>
+            <label>mom_20d: <span id="wMomVal" class="mono">0.00</span>
+              <input id="wMom" type="range" min="-1" max="1" step="0.05" value="0" />
+            </label>
+            <label>vol_adj_mom: <span id="wVolVal" class="mono">0.45</span>
+              <input id="wVol" type="range" min="-1" max="1" step="0.05" value="0.45" />
+            </label>
+            <label>rev_5d: <span id="wRevVal" class="mono">0.10</span>
+              <input id="wRev" type="range" min="-1" max="1" step="0.05" value="0.10" />
+            </label>
+            <label>sentiment_ema: <span id="wSentVal" class="mono">0.45</span>
+              <input id="wSent" type="range" min="-1" max="1" step="0.05" value="0.45" />
+            </label>
+            <button id="blendBtn" class="btn-primary">Run Custom Blend</button>
+          </div>
+
+          <div class="card">
             <h2 id="holdTitle">Latest Target Portfolio (t+1 Execution)</h2>
             <div style="font-size:11px;color:var(--muted);" id="holdSub">Long (+) / Short (-) by Factor Z-Score</div>
             <div id="holdingsOut" class="pill-list"></div>
           </div>
 
           <div class="card">
-            <h2 id="sentTitle">Live Financial Sentiment Scorer</h2>
-            <textarea id="headlineInput" rows="2">NVDA beats quarterly earnings estimates as data-center demand surges</textarea>
-            <button id="scoreBtn" class="btn-primary">Score Headline</button>
+            <h2 id="sentTitle">Live Financial Sentiment &amp; News Shock</h2>
+            <label style="margin-top:4px;">Symbol
+              <select id="newsSymSel"></select>
+            </label>
+            <textarea id="headlineInput" rows="2">NVDA warns of sharp margin cut and regulatory probe</textarea>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <button id="scoreBtn" class="btn-outline" style="flex:1;">Score Only</button>
+              <button id="injectBtn" class="btn-primary" style="flex:1;margin-top:0;">Inject &amp; Re-rank</button>
+            </div>
             <div id="sentOut" class="mono" style="margin-top: 8px;"></div>
             <div id="newsFeed" style="margin-top: 10px;"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="dataTitle">Custom Market Data (CSV Upload)</h2>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Columns: <code>date,symbol,close</code></div>
+            <input id="csvFileInput" type="file" accept=".csv" />
+            <button id="resetMarketBtn" class="btn-outline" style="width:100%;margin-top:8px;">Reset Default Market</button>
+            <div id="dataStatus" class="mono" style="margin-top:6px;"></div>
           </div>
 
           <div class="card">
@@ -465,14 +496,21 @@
         <div class="news-item"><span class="mono">[${n.symbol}]</span> ${n.headline} <span class="mono ${n.score >= 0 ? 'ok' : 'err'}">(${n.score >= 0 ? '+' : ''}${n.score})</span></div>
       `).join('');
 
+      if (cmpRes.symbols && cmpRes.symbols.length) {
+        const newsSymSel = document.getElementById('newsSymSel');
+        const prevSym = newsSymSel.value;
+        newsSymSel.innerHTML = cmpRes.symbols.map(s => `<option value="${s}">${s}</option>`).join('');
+        if (prevSym && cmpRes.symbols.includes(prevSym)) newsSymSel.value = prevSym;
+      }
+
       document.getElementById('metricsOut').textContent =
         `Requests: ${mRes.total_requests} | Errors: ${mRes.error_count}\nFactor Coverage: ${evRes.health.coverage_pct}% | Drift z: ${evRes.health.drift_z}`;
       renderVerdict();
     }
 
-    function renderVerdict() {
+    function renderVerdict(customName) {
       if (!lastBt || !lastEv) return;
-      const fname = factorSel.value || 'composite_alpha';
+      const fname = customName || factorSel.value || 'composite_alpha';
       const strong = lastEv.mean_rank_ic >= 0.03 && lastEv.t_stat >= 2.0 && lastBt.sharpe >= 0.8;
       if (lang === 'zh') {
         document.getElementById('verdictBanner').innerHTML = strong
@@ -694,11 +732,106 @@
     });
     factorSel.addEventListener('change', () => document.getElementById('runBtn').click());
     document.getElementById('modeSel').addEventListener('change', () => document.getElementById('runBtn').click());
+    function applyOutcomeToView(evRes, btRes, label) {
+      lastEv = evRes; lastBt = btRes;
+      document.getElementById('kSharpe').textContent = btRes.sharpe.toFixed(2);
+      document.getElementById('kCagr').textContent = `${(btRes.cagr * 100).toFixed(1)}%`;
+      document.getElementById('kMdd').textContent = `${(btRes.max_drawdown * 100).toFixed(1)}%`;
+      document.getElementById('kIc').textContent = `${evRes.mean_rank_ic.toFixed(3)} (${evRes.t_stat.toFixed(1)})`;
+      document.getElementById('kSortino').textContent = btRes.sortino.toFixed(2);
+      document.getElementById('kTurn').textContent = `${(btRes.avg_turnover * 100).toFixed(1)}%`;
+      document.getElementById('lsBadge').textContent = `L/S Spread: ${evRes.long_short_bps.toFixed(1)} bps`;
+      document.getElementById('icirBadge').textContent = `ICIR: ${evRes.icir.toFixed(2)}`;
+      drawEquityAndDrawdown(eqCanvas, btRes.equity_curve);
+      drawQuantileBars(qCanvas, evRes.quantile_returns_bps);
+      drawIcAndDecay(icCanvas, evRes.ic_series, evRes.decay);
+      document.getElementById('holdingsOut').innerHTML = (btRes.holdings || []).map(h => `
+        <span class="pill ${h.weight >= 0 ? 'ok' : 'err'}">${h.symbol} ${h.weight >= 0 ? '+' : ''}${(h.weight * 100).toFixed(1)}% (z=${h.z_score})</span>
+      `).join('');
+      renderVerdict(label);
+    }
+
+    [['wMom', 'wMomVal'], ['wVol', 'wVolVal'], ['wRev', 'wRevVal'], ['wSent', 'wSentVal']].forEach(([sid, vid]) => {
+      document.getElementById(sid).addEventListener('input', (e) => {
+        document.getElementById(vid).textContent = parseFloat(e.target.value).toFixed(2);
+      });
+    });
+
+    document.getElementById('blendBtn').addEventListener('click', async () => {
+      const st = document.getElementById('runStatus');
+      try {
+        const res = await fetchJson('/api/blend', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            w_mom: parseFloat(document.getElementById('wMom').value),
+            w_vol_mom: parseFloat(document.getElementById('wVol').value),
+            w_rev: parseFloat(document.getElementById('wRev').value),
+            w_sent: parseFloat(document.getElementById('wSent').value),
+            top_k: parseInt(document.getElementById('topKInput').value || '5', 10),
+            cost_bps: parseFloat(document.getElementById('costInput').value || '10'),
+            long_short: document.getElementById('modeSel').value === 'true',
+          })
+        });
+        applyOutcomeToView(res.evaluation, res.backtest, 'custom_blend');
+        st.style.color = css('--ok');
+        st.textContent = lang === 'zh' ? '✓ 已套用自訂混合因子' : '✓ Custom blend applied';
+      } catch (err) {
+        st.style.color = css('--err');
+        st.textContent = `✗ ${err.message}`;
+      }
+    });
+
     document.getElementById('scoreBtn').addEventListener('click', async () => {
       const headline = document.getElementById('headlineInput').value;
-      const res = await fetch('/api/sentiment', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ headlines: [headline] }) }).then(r => r.json());
+      const res = await fetchJson('/api/sentiment', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ headlines: [headline] }) });
       const r = res.results[0];
       document.getElementById('sentOut').innerHTML = `Score: <span class="${r.score >= 0 ? 'ok' : 'err'}">${r.score}</span> | Event: ${r.event_type} | Terms: ${r.matched_terms.join(', ')}`;
+    });
+
+    document.getElementById('injectBtn').addEventListener('click', async () => {
+      const sym = document.getElementById('newsSymSel').value;
+      const headline = document.getElementById('headlineInput').value;
+      const res = await fetchJson('/api/inject-news', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          symbol: sym,
+          headline,
+          top_k: parseInt(document.getElementById('topKInput').value || '5', 10),
+          cost_bps: parseFloat(document.getElementById('costInput').value || '10'),
+          long_short: document.getElementById('modeSel').value === 'true',
+        })
+      });
+      const sc = res.scored;
+      document.getElementById('sentOut').innerHTML = `Injected [${sc.symbol}]: <span class="${sc.score >= 0 ? 'ok' : 'err'}">${sc.score}</span> → Holdings re-ranked!`;
+      await refreshAll();
+    });
+
+    document.getElementById('csvFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const ds = document.getElementById('dataStatus');
+      try {
+        const prices_csv = await file.text();
+        const res = await fetchJson('/api/upload-csv', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ prices_csv })
+        });
+        ds.style.color = css('--ok');
+        ds.textContent = `✓ Loaded ${res.assets} assets × ${res.trading_days} days`;
+        await refreshAll();
+      } catch (err) {
+        ds.style.color = css('--err');
+        ds.textContent = `✗ ${err.message}`;
+      }
+    });
+
+    document.getElementById('resetMarketBtn').addEventListener('click', async () => {
+      await fetchJson('/api/reset-market', { method: 'POST' });
+      document.getElementById('dataStatus').textContent = lang === 'zh' ? '✓ 已重置為預設市場' : '✓ Reset to default market';
+      await refreshAll();
     });
 
     (async () => {

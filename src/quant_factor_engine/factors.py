@@ -81,3 +81,25 @@ def compute_factor_panels(
 def list_factors() -> List[Dict[str, str]]:
     """Return metadata for all registered alpha factors."""
     return [{"name": k, "description": v} for k, v in FACTOR_CATALOG.items()]
+
+
+def blend_factors(
+    panels: Dict[str, pd.DataFrame],
+    w_mom: float = 0.0,
+    w_vol_mom: float = 0.45,
+    w_rev: float = 0.10,
+    w_sent: float = 0.45,
+) -> pd.DataFrame:
+    """Linearly blend normalized causal factor panels and re-standardize cross-sectionally."""
+    total_w = abs(w_mom) + abs(w_vol_mom) + abs(w_rev) + abs(w_sent)
+    if total_w < 1e-9:
+        w_vol_mom, w_sent = 0.5, 0.5
+
+    raw = (
+        w_mom * panels["mom_20d"].fillna(0.0)
+        + w_vol_mom * panels["vol_adj_mom"].fillna(0.0)
+        + w_rev * panels["rev_5d"].fillna(0.0)
+        + w_sent * panels["sentiment_ema"].fillna(0.0)
+    )
+    warmup_mask = panels["vol_adj_mom"].isna()
+    return cross_sectional_zscore(raw.mask(warmup_mask))
