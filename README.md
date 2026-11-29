@@ -5,10 +5,10 @@ Production-style **Market Sentiment, Alpha Factor Evaluation & Zero Look-Ahead B
 ## Key Capabilities
 
 - **Market Sentiment NLP (`sentiment.py`)**: Structured financial headline scorer with negation-window handling, intensifier weighting, and event-type classification (`earnings`, `guidance`, `regulatory`, `corporate_action`), designed behind a `SentimentScorer` protocol for drop-in LLM/FinBERT integration.
-- **Causal Alpha Factors (`factors.py`)**: Strictly backward-looking factor panels (`composite_alpha`, `sentiment_ema`, `vol_adj_mom`, `mom_20d`, `rev_5d`) with cross-sectional z-score normalization and `±3σ` winsorization.
-- **Statistical Factor Evaluation (`evaluator.py`)**: Computes daily cross-sectional **IC (Pearson)**, **RankIC (Spearman)**, **ICIR**, **t-stat**, **5-Quantile Portfolio Returns (bps)**, **Long-Short Spread**, and **Horizon Decay** (`1d/3d/5d/10d`).
-- **Zero Look-Ahead Backtester (`backtest.py`)**: Enforces `weights_t` executed on `return_{t+1}` with bps transaction costs (`commission + slippage`), reporting CAGR, Sharpe, Sortino, Max Drawdown, Calmar, and Turnover.
-- **Production API, SQLite Store & Telemetry (`api.py`, `data.py`, `monitor.py`, `dashboard/index.html`)**: FastAPI service with `/health`, `/metrics` (endpoint latency, factor coverage, distribution drift), SQLite persistence/audit log, and a live HTML/Canvas dashboard (`EN / 繁中`).
+- **Causal Alpha Factors & Custom Blender (`factors.py`)**: Strictly backward-looking factor panels (`composite_alpha`, `sentiment_ema`, `vol_adj_mom`, `mom_20d`, `rev_5d`) with cross-sectional z-score normalization (`±3σ` winsorization) and live custom weight blending (`POST /api/blend`).
+- **Statistical Factor Evaluation & IS/OOS Split (`evaluator.py`)**: Computes daily cross-sectional **IC (Pearson)**, **RankIC (Spearman)**, **ICIR**, **t-stat**, **5-Quantile Portfolio Returns (bps)**, **Long-Short Spread**, **Horizon Decay** (`1d/3d/5d/10d`), and **70/30 In-Sample vs Out-of-Sample** validation (`split_oos_evaluation`).
+- **Zero Look-Ahead Backtester (`backtest.py`)**: Enforces `weights_t` executed on `return_{t+1}` with `equal` or causal 20-day `inverse_vol` leg sizing and bps transaction costs (`commission + slippage`), reporting CAGR, Sharpe, Sortino, Max Drawdown, Calmar, and Turnover.
+- **Production API, SQLite Store & Telemetry (`api.py`, `data.py`, `monitor.py`, `dashboard/index.html`)**: FastAPI service with `/health`, `/metrics` (`p50`/`p95` latency, factor coverage, distribution drift, recent runs), CSV market/news upload (`/api/upload-csv`), live news shock injection (`/api/inject-news`), and a HiDPI interactive dashboard (`EN / 繁中`, Light/Dark themes, interactive flowchart, inline `?` beginner tooltips, and CSV export).
 
 ## Quickstart
 

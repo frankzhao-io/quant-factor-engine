@@ -145,3 +145,37 @@ def evaluate_factor(
         decay=decay,
         ic_series=ic_records,
     )
+
+
+def split_oos_evaluation(
+    factor_wide: pd.DataFrame,
+    close_wide: pd.DataFrame,
+    factor_name: str = "composite_alpha",
+    split_ratio: float = 0.7,
+    horizon: int = 1,
+    n_quantiles: int = 5,
+) -> Dict[str, FactorEvalReport]:
+    """Evaluate a factor separately on chronological in-sample and out-of-sample splits."""
+    if not 0.0 < split_ratio < 1.0:
+        raise ValueError(f"split_ratio must be in (0, 1), got {split_ratio}")
+
+    common_dates = factor_wide.index.intersection(close_wide.index)
+    split_idx = int(len(common_dates) * split_ratio)
+    is_dates = common_dates[:split_idx]
+    oos_dates = common_dates[split_idx:]
+
+    is_report = evaluate_factor(
+        factor_wide.loc[is_dates],
+        close_wide.loc[is_dates],
+        factor_name=factor_name,
+        horizon=horizon,
+        n_quantiles=n_quantiles,
+    )
+    oos_report = evaluate_factor(
+        factor_wide.loc[oos_dates],
+        close_wide.loc[oos_dates],
+        factor_name=factor_name,
+        horizon=horizon,
+        n_quantiles=n_quantiles,
+    )
+    return {"in_sample": is_report, "out_of_sample": oos_report}

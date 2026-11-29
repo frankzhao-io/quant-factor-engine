@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from .backtest import run_backtest
 from .data import MarketDataset, MarketStore, generate_synthetic_market
-from .evaluator import evaluate_factor
+from .evaluator import evaluate_factor, split_oos_evaluation
 from .factors import FACTOR_CATALOG, blend_factors, compute_factor_panels, list_factors
 from .monitor import SystemMonitor
 from .sentiment import LexiconSentimentScorer
@@ -31,6 +31,7 @@ class BacktestRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=10)
     cost_bps: float = Field(default=10.0, ge=0.0, le=100.0)
     long_short: bool = True
+    weighting: Literal["equal", "inverse_vol"] = "equal"
 
 
 class SentimentRequest(BaseModel):
@@ -65,8 +66,6 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
     app = FastAPI(title="quant-factor-engine", version="0.1.0")
 
     store = MarketStore(db_path=db_path)
-    dataset = generate_synthetic_market(seed=seed, n_days=252)
-    store.save_dataset(dataset)
 
     scorer = LexiconSentimentScorer()
     monitor = SystemMonitor()
@@ -100,8 +99,21 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
 
     dashboard_path = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
 
-    def _serialize_eval(report, health_stats) -> dict:
+    def _serialize_eval_summary(report) -> dict:
         return {
+            "n_days": report.n_days,
+            "mean_ic": report.mean_ic,
+            "mean_rank_ic": report.mean_rank_ic,
+            "ic_std": report.ic_std,
+            "icir": report.icir,
+            "t_stat": report.t_stat,
+            "positive_ic_ratio": report.positive_ic_ratio,
+            "quantile_returns_bps": report.quantile_returns_bps,
+            "long_short_bps": report.long_short_bps,
+        }
+
+    def _serialize_eval(report, health_stats, oos_reports=None) -> dict:
+        payload = {
             "factor_name": report.factor_name,
             "horizon": report.horizon,
             "n_days": report.n_days,
@@ -117,6 +129,12 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
             "ic_series": report.ic_series,
             "health": health_stats,
         }
+        if oos_reports is not None:
+            payload["oos_summary"] = {
+                split: _serialize_eval_summary(rep)
+                for split, rep in oos_reports.items()
+            }
+        return payload
 
     def _serialize_backtest(res, factor_panel: pd.DataFrame) -> dict:
         latest_w = res.weights_history.iloc[-1]
@@ -229,9 +247,17 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Unknown factor: {req.factor_name}")
 
         report = get_cached_eval(req.factor_name, req.horizon, req.n_quantiles)
+        oos_reports = split_oos_evaluation(
+            state["panels"][req.factor_name],
+            state["panels"]["close"],
+            factor_name=req.factor_name,
+            split_ratio=0.7,
+            horizon=req.horizon,
+            n_quantiles=req.n_quantiles,
+        )
         health_stats = monitor.check_factor_health(state["panels"][req.factor_name], req.factor_name)
         monitor.record_request("/api/evaluate", (time.perf_counter() - t0) * 1000.0, ok=True)
-        return _serialize_eval(report, health_stats)
+        return _serialize_eval(report, health_stats, oos_reports=oos_reports)
 
     @app.post("/api/backtest")
     def api_backtest(req: BacktestRequest) -> dict:
@@ -248,6 +274,7 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
             top_k=req.top_k,
             cost_bps=req.cost_bps,
             long_short=req.long_short,
+            weighting=req.weighting,
         )
         store.log_backtest_run(res.factor_name, res.sharpe, res.cagr, res.max_drawdown, res.cost_bps)
         monitor.record_request("/api/backtest", (time.perf_counter() - t0) * 1000.0, ok=True)
@@ -261,19 +288,34 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
             panels, w_mom=req.w_mom, w_vol_mom=req.w_vol_mom, w_rev=req.w_rev, w_sent=req.w_sent
         )
         ev = evaluate_factor(custom_panel, panels["close"], factor_name="custom_blend", horizon=1)
+        oos_reports = split_oos_evaluation(
+            custom_panel,
+            panels["close"],
+            factor_name="custom_blend",
+            split_ratio=0.7,
+            horizon=1,
+        )
         health_stats = monitor.check_factor_health(custom_panel, "custom_blend")
         bt = run_backtest(
             custom_panel, panels["close"], factor_name="custom_blend", top_k=req.top_k, cost_bps=req.cost_bps, long_short=req.long_short
         )
         store.log_backtest_run("custom_blend", bt.sharpe, bt.cagr, bt.max_drawdown, bt.cost_bps)
         monitor.record_request("/api/blend", (time.perf_counter() - t0) * 1000.0, ok=True)
-        return {"evaluation": _serialize_eval(ev, health_stats), "backtest": _serialize_backtest(bt, custom_panel)}
+        return {
+            "evaluation": _serialize_eval(ev, health_stats, oos_reports=oos_reports),
+            "oos_summary": {
+                split: _serialize_eval_summary(rep)
+                for split, rep in oos_reports.items()
+            },
+            "backtest": _serialize_backtest(bt, custom_panel),
+        }
 
     @app.post("/api/inject-news")
     def api_inject_news(req: InjectNewsRequest) -> dict:
         t0 = time.perf_counter()
         symbols = list(state["panels"]["close"].columns)
         if req.symbol not in symbols:
+            monitor.record_request("/api/inject-news", (time.perf_counter() - t0) * 1000.0, ok=False)
             raise HTTPException(status_code=400, detail=f"Unknown symbol: {req.symbol}")
         latest_date = str(state["panels"]["close"].index[-1])
         new_row = pd.DataFrame([{"date": latest_date, "symbol": req.symbol, "headline": req.headline}])
@@ -307,9 +349,11 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
         try:
             pdf = pd.read_csv(io.StringIO(req.prices_csv))
         except Exception as exc:
+            monitor.record_request("/api/upload-csv", (time.perf_counter() - t0) * 1000.0, ok=False)
             raise HTTPException(status_code=400, detail=f"Invalid prices CSV: {exc}")
         required = {"date", "symbol", "close"}
         if not required.issubset(set(pdf.columns)):
+            monitor.record_request("/api/upload-csv", (time.perf_counter() - t0) * 1000.0, ok=False)
             raise HTTPException(status_code=400, detail="Prices CSV must include columns: date, symbol, close")
         pdf = pdf.copy()
         for col in ("open", "high", "low"):
@@ -322,6 +366,7 @@ def create_app(db_path: str = ":memory:", seed: int = 42) -> FastAPI:
         if req.news_csv:
             ndf = pd.read_csv(io.StringIO(req.news_csv))
             if not {"date", "symbol", "headline"}.issubset(set(ndf.columns)):
+                monitor.record_request("/api/upload-csv", (time.perf_counter() - t0) * 1000.0, ok=False)
                 raise HTTPException(status_code=400, detail="News CSV must include: date, symbol, headline")
             ndf = ndf[["date", "symbol", "headline"]].dropna()
         else:

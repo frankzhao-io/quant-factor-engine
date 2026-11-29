@@ -1,7 +1,8 @@
 import numpy as np
+import pytest
 
 from quant_factor_engine.data import generate_synthetic_market
-from quant_factor_engine.evaluator import evaluate_factor
+from quant_factor_engine.evaluator import FactorEvalReport, evaluate_factor, split_oos_evaluation
 from quant_factor_engine.factors import compute_factor_panels
 
 
@@ -29,3 +30,29 @@ def test_factor_evaluation_outputs_ic_and_quantiles():
     assert not np.isnan(report.mean_ic)
     assert not np.isnan(report.mean_rank_ic)
     assert report.mean_rank_ic > 0.0
+
+
+def test_split_oos_evaluation():
+    ds = generate_synthetic_market(seed=42, n_days=252)
+    panels = compute_factor_panels(ds.prices, ds.news)
+    res = split_oos_evaluation(
+        panels["composite_alpha"],
+        panels["close"],
+        factor_name="composite_alpha",
+        split_ratio=0.7,
+    )
+
+    assert set(res.keys()) == {"in_sample", "out_of_sample"}
+    is_rep = res["in_sample"]
+    oos_rep = res["out_of_sample"]
+    assert isinstance(is_rep, FactorEvalReport)
+    assert isinstance(oos_rep, FactorEvalReport)
+    assert is_rep.n_days >= 120
+    assert oos_rep.n_days >= 50
+
+    is_dates = [r["date"] for r in is_rep.ic_series]
+    oos_dates = [r["date"] for r in oos_rep.ic_series]
+    assert max(is_dates) < min(oos_dates)
+
+    with pytest.raises(ValueError, match="split_ratio"):
+        split_oos_evaluation(panels["composite_alpha"], panels["close"], split_ratio=1.0)

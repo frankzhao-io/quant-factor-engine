@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Deque, Dict
 
 import numpy as np
 import pandas as pd
@@ -14,14 +15,18 @@ class SystemMonitor:
     """In-memory telemetry collector for factor pipelines and API endpoints."""
 
     request_counts: Dict[str, int] = field(default_factory=dict)
-    latencies_ms: Dict[str, List[float]] = field(default_factory=dict)
+    latencies_ms: Dict[str, Deque[float]] = field(default_factory=dict)
     error_count: int = 0
     latest_factor_health: Dict[str, Dict[str, float]] = field(default_factory=dict)
 
     def record_request(self, endpoint: str, latency_ms: float, ok: bool = True) -> None:
-        """Record API endpoint latency and error status."""
+        """Record API endpoint latency (bounded to last 200 samples) and error status."""
         self.request_counts[endpoint] = self.request_counts.get(endpoint, 0) + 1
-        self.latencies_ms.setdefault(endpoint, []).append(round(float(latency_ms), 3))
+        buf = self.latencies_ms.get(endpoint)
+        if buf is None:
+            buf = deque(maxlen=200)
+            self.latencies_ms[endpoint] = buf
+        buf.append(round(float(latency_ms), 3))
         if not ok:
             self.error_count += 1
 
@@ -59,10 +64,22 @@ class SystemMonitor:
             for ep, vals in self.latencies_ms.items()
             if vals
         }
+        p50_latency = {
+            ep: round(float(np.percentile(vals, 50)), 3)
+            for ep, vals in self.latencies_ms.items()
+            if vals
+        }
+        p95_latency = {
+            ep: round(float(np.percentile(vals, 95)), 3)
+            for ep, vals in self.latencies_ms.items()
+            if vals
+        }
         return {
             "total_requests": sum(self.request_counts.values()),
             "error_count": self.error_count,
             "requests_by_endpoint": dict(self.request_counts),
             "avg_latency_ms": avg_latency,
+            "p50_latency_ms": p50_latency,
+            "p95_latency_ms": p95_latency,
             "factor_health": dict(self.latest_factor_health),
         }
