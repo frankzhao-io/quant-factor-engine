@@ -1,5 +1,7 @@
 # quant-factor-engine
 
+[![CI](https://github.com/frankzhao-io/quant-factor-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/frankzhao-io/quant-factor-engine/actions/workflows/ci.yml)
+
 Production-style **Market Sentiment, Alpha Factor Evaluation & Zero Look-Ahead Backtesting Engine** built with Python, Pandas, NumPy, SQLite, FastAPI, and Pytest.
 
 ## Key Capabilities
@@ -18,4 +20,11 @@ pytest -v
 uvicorn quant_factor_engine.api:app --app-dir src --reload
 ```
 
-Open `http://127.0.0.1:8000` for the interactive dashboard, or `http://127.0.0.1:8000/docs` for the OpenAPI docs.
+Open `http://127.0.0.1:8000` for the interactive dashboard, or `http://127.0.0.1:8000/docs` for the OpenAPI docs. You can also test custom CSV uploads using `examples/sample_prices.csv`.
+
+### Docker
+
+```bash
+docker build -t quant-factor-engine .
+docker run -p 8000:8000 quant-factor-engine
+```
